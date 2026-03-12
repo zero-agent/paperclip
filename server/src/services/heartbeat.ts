@@ -113,6 +113,35 @@ function appendExcerpt(prev: string, chunk: string) {
   return appendWithCap(prev, chunk, MAX_EXCERPT_BYTES);
 }
 
+type ProcessLostRunLike = {
+  startedAt: Date | null;
+  logRef: string | null;
+};
+
+export function describeProcessLostRun(run: ProcessLostRunLike) {
+  if (!run.startedAt) {
+    return {
+      message:
+        "Process lost before adapter start. The child process disappeared before Paperclip recorded a start time. This does not confirm a server restart.",
+      phase: "before_start" as const,
+    };
+  }
+
+  if (run.logRef) {
+    return {
+      message:
+        "Process lost after adapter start. Partial transcript may be available in the run log. This does not confirm a server restart.",
+      phase: "after_start_with_log" as const,
+    };
+  }
+
+  return {
+    message:
+      "Process lost after adapter start, before any transcript was persisted. This does not confirm a server restart.",
+    phase: "after_start_without_log" as const,
+  };
+}
+
 function normalizeMaxConcurrentRuns(value: unknown) {
   const parsed = Math.floor(asNumber(value, HEARTBEAT_MAX_CONCURRENT_RUNS_DEFAULT));
   if (!Number.isFinite(parsed)) return HEARTBEAT_MAX_CONCURRENT_RUNS_DEFAULT;
@@ -994,14 +1023,16 @@ export function heartbeatService(db: Db) {
         if (now.getTime() - refTime < staleThresholdMs) continue;
       }
 
+      const processLost = describeProcessLostRun(run);
+
       await setRunStatus(run.id, "failed", {
-        error: "Process lost -- server may have restarted",
+        error: processLost.message,
         errorCode: "process_lost",
         finishedAt: now,
       });
       await setWakeupStatus(run.wakeupRequestId, "failed", {
         finishedAt: now,
-        error: "Process lost -- server may have restarted",
+        error: processLost.message,
       });
       const updatedRun = await getRun(run.id);
       if (updatedRun) {
@@ -1009,7 +1040,8 @@ export function heartbeatService(db: Db) {
           eventType: "lifecycle",
           stream: "system",
           level: "error",
-          message: "Process lost -- server may have restarted",
+          message: processLost.message,
+          payload: { phase: processLost.phase },
         });
         await releaseIssueExecutionAndPromote(updatedRun);
       }
