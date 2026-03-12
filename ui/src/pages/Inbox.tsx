@@ -47,6 +47,7 @@ import {
   type InboxTab,
   saveLastInboxTab,
 } from "../lib/inbox";
+import { formatHeartbeatRunFailure } from "../lib/heartbeat-run-failure";
 import { useDismissedInboxItems } from "../hooks/useInboxBadge";
 
 type InboxCategoryFilter =
@@ -71,14 +72,8 @@ const RUN_SOURCE_LABELS: Record<string, string> = {
   automation: "Automation",
 };
 
-function firstNonEmptyLine(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const line = value.split("\n").map((chunk) => chunk.trim()).find(Boolean);
-  return line ?? null;
-}
-
 function runFailureMessage(run: HeartbeatRun): string {
-  return firstNonEmptyLine(run.error) ?? firstNonEmptyLine(run.stderrExcerpt) ?? "Run exited with an error.";
+  return formatHeartbeatRunFailure(run);
 }
 
 function readIssueIdFromRun(run: HeartbeatRun): string | null {
